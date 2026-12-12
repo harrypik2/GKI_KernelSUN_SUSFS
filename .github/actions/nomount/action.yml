@@ -77,6 +77,27 @@ runs:
           fi
         fi
 
+        nomount_source="$KERNEL_DIR/fs/nomount/nomount.c"
+        if [ -f "$nomount_source" ] &&
+           grep -q '^static struct kobject \*mod_kobj_parent_backup;$' "$nomount_source"; then
+          python3 - "$nomount_source" <<'PY'
+        from pathlib import Path
+        import sys
+
+        path = Path(sys.argv[1])
+        text = path.read_text()
+        text = text.replace(
+            "static struct kobject *mod_kobj_parent_backup;\n",
+            "#ifdef MODULE\n"
+            "static struct kobject *mod_kobj_parent_backup;\n"
+            "#endif\n",
+            1,
+        )
+        path.write_text(text)
+        PY
+          echo "Patched NoMount module-only kobject backup declaration"
+        fi
+
         if [ ! -L "$KERNEL_DIR/fs/nomount" ]; then
           echo "NoMount integration failed: fs/nomount symlink missing" >&2
           exit 1
