@@ -187,6 +187,57 @@ runs:
         sublevel: ${{ inputs.sublevel }}
         os_patch_level: ${{ inputs.os_patch_level }}
 
+    - name: Add FinaSU SUSFS FUSE dirent compatibility
+      if: inputs.enabled == 'true' && inputs.root_flavor == 'finasu'
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+
+        path_hide="${{ github.workspace }}/kernel/FinaSU/kernel/feature/path_hide.c"
+        [ -f "$path_hide" ] || {
+          echo "ERROR: FinaSU path_hide.c not found at $path_hide" >&2
+          exit 1
+        }
+
+        if grep -q 'susfs_is_fuse_dirent_sus_path' fs/susfs.c include/linux/susfs.h 2>/dev/null; then
+          echo "SUSFS already provides susfs_is_fuse_dirent_sus_path; no compatibility shim needed"
+          exit 0
+        fi
+
+        python3 - "$path_hide" <<'PY'
+        import sys
+
+        path = sys.argv[1]
+        with open(path, "r", encoding="utf-8", errors="surrogateescape") as f:
+            text = f.read()
+
+        old = "extern bool susfs_is_fuse_dirent_sus_path(struct super_block *sb, u64 ino);\n"
+        new = (
+            "/* Local fallback: uncached FUSE dirents have no inode; treat them as\n"
+            " * not hidden because SUSFS does not export a helper for this. */\n"
+            "static bool susfs_is_fuse_dirent_sus_path(struct super_block *sb, u64 ino)\n"
+            "{\n"
+            "\t(void)sb;\n"
+            "\t(void)ino;\n"
+            "\treturn false;\n"
+            "}\n"
+        )
+
+        count = text.count(old)
+        if count == 0:
+            if "static bool susfs_is_fuse_dirent_sus_path" in text:
+                print("FinaSU path_hide.c already contains the compatibility shim")
+                raise SystemExit(0)
+            raise SystemExit("unexpected FinaSU path_hide.c layout: extern declaration not found")
+        if count != 1:
+            raise SystemExit("unexpected FinaSU path_hide.c layout: extern declaration count != 1")
+
+        with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write(text.replace(old, new, 1))
+        print("Added FinaSU static fallback for susfs_is_fuse_dirent_sus_path")
+        PY
+
     # (susfs-revert-patches removed 2026-10-27: its only live step rewrote
     # `goto show_pad;`, a line SUSFS stopped emitting in ef16cbc (2026-05-10);
     # the gated sources no longer contain it either, so the step was a no-op.)
