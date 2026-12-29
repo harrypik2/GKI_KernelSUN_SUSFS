@@ -173,6 +173,17 @@ runs:
 
         PY
 
+    - name: Add FinaSU SUSFS FUSE dirent compatibility
+      if: inputs.enabled == 'true' && inputs.root_flavor == 'finasu'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        set -euo pipefail
+        python3 .github/scripts/finasu_susfs_fuse_dirent_compat.py \
+          kernel/FinaSU/kernel/feature/path_hide.c \
+          susfs4ksu/kernel_patches/fs/susfs.c \
+          susfs4ksu/kernel_patches/include/linux/susfs.h
+
     - name: Enable SUSFS Kernel Configs
       if: inputs.enabled == 'true'
       uses: ./.github/actions/susfs-config
